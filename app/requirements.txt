@@ -1,0 +1,9 @@
+# Streamlit Community Cloud installs these for the app
+requests
+python-dotenv
+snowflake-connector-python[pandas]
+streamlit>=1.50
+altair
+pandas
+numpy
+scikit-learn

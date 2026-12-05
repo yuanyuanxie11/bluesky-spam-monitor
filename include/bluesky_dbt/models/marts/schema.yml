@@ -1,0 +1,148 @@
+version: 2
+
+models:
+  - name: dim_accounts
+    description: >
+      One row per sampled new Bluesky account: sign-up facts, handle features and moderation
+      outcome. "Flagged" = taken down / suspended by the platform or labeled by Bluesky's
+      moderation service. Rates "within N days" must only use rows where is_eligible_* is TRUE.
+    columns:
+      - name: did
+        description: "Account identifier (primary key)."
+        data_tests: [unique, not_null]
+      - name: created_at
+        description: "Sign-up time (UTC)."
+        data_tests: [not_null]
+      - name: latest_state
+        description: "Most recent status seen on the account's server."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['active', 'takendown', 'suspended', 'deactivated', 'deleted', 'inactive', 'unchecked']
+      - name: is_flagged
+        description: "TRUE if taken down / suspended or labeled by Bluesky moderation."
+        data_tests: [not_null]
+      - name: hours_to_flag
+        description: "Hours from sign-up to the flag, filled only when the flag time is known within 6 hours (is_flag_time_known)."
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+      - name: is_live_cohort
+        description: "TRUE if first seen within 24h of sign-up, so early behavior and time to flag were observed."
+      - name: hours_to_flag_upper
+        description: "First check that saw the account flagged, as account age in hours."
+      - name: hours_to_flag_lower
+        description: "Last check that still saw the account clean before the flag, as account age in hours."
+      - name: is_eligible_7d
+        description: "TRUE when the account was first checked by day 7 and watched through day 7 (right-censoring guard; does not depend on the outcome)."
+
+  - name: dim_dates
+    description: "One row per day from the first sampled sign-up to today."
+    columns:
+      - name: date_day
+        description: "Calendar day (primary key)."
+        data_tests: [unique, not_null]
+
+  - name: fct_status_checks
+    description: "One row per account per status check."
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [did, checked_at]
+    columns:
+      - name: did
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_accounts')
+                field: did
+      - name: hours_since_signup
+        description: "Account age at the time of the check."
+
+  - name: fct_posts
+    description: "One row per captured post, linked to its account and whether it was posted before the account was flagged."
+    columns:
+      - name: uri
+        description: "Post identifier (primary key)."
+        data_tests: [unique, not_null]
+      - name: did
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_accounts')
+                field: did
+      - name: is_duplicate_text
+        description: "TRUE if at least 3 different new accounts posted the same normalized text."
+      - name: posted_before_flag
+        description: "TRUE if the post was made before the account was flagged (used to avoid leakage)."
+
+  - name: mart_daily_cohorts
+    description: "One row per sign-up day: new accounts and the share flagged within 1 and 7 days (censoring-aware)."
+    columns:
+      - name: signup_date
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_dates')
+                field: date_day
+      - name: pct_flagged_7d
+        description: "flagged_within_7d / eligible_7d."
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 1
+
+  - name: mart_account_features
+    description: "One row per live-cohort account per observation window (24h / 72h), for accounts we observed before any flag: early-behavior features measured only before the flag."
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [did, window_hours]
+    columns:
+      - name: window_hours
+        description: "Observation window after sign-up."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [24, 72]
+                quote: false
+      - name: posts_per_hour
+        description: "Posts per hour of exposure (window cut at the flag time)."
+      - name: link_share
+        description: "Share of posts with a link."
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 1
+
+  - name: mart_coordinated_text
+    description: "Supplementary: post texts posted by 2+ new accounts, with how many of those accounts were flagged."
+    columns:
+      - name: text_fingerprint
+        data_tests: [unique, not_null]
+
+  - name: mart_takedown_by_age
+    description: "Share of accounts found taken down at each account age (6-hour buckets for 3 days, then daily), one check per account per bucket."
+    columns:
+      - name: age_bucket_start_hours
+        description: "Start of the account-age bucket, in hours since sign-up (primary key)."
+        data_tests: [unique, not_null]
+      - name: pct_taken_down
+        description: "accounts_taken_down / accounts_checked."
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 1
+
+  - name: mart_coordinated_links
+    description: "Supplementary: link domains posted by 2+ new accounts, with the share of those accounts flagged."
+    columns:
+      - name: link_domain
+        description: "Domain of the first link in the post (primary key)."
+        data_tests: [unique, not_null]

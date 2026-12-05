@@ -1,0 +1,28 @@
+version: 2
+
+models:
+  - name: int_account_status_history
+    description: "Per account: first/last check, latest state, and bounds on the takedown time."
+    columns:
+      - name: did
+        description: "Account identifier."
+        data_tests: [unique, not_null]
+      - name: first_moderated_at
+        description: "First check that saw the account taken down or suspended (upper bound on the takedown time)."
+      - name: last_active_before_moderation
+        description: "Last check that still saw the account active (lower bound on the takedown time)."
+  - name: int_account_moderation_labels
+    description: "Per account: first moderation label from Bluesky's own labeler."
+    columns:
+      - name: did
+        data_tests: [unique, not_null]
+  - name: int_account_first_profile
+    description: "Per account: the earliest profile snapshot."
+    columns:
+      - name: did
+        data_tests: [unique, not_null]
+  - name: int_duplicate_text
+    description: "Per normalized post text: how many distinct accounts posted it."
+    columns:
+      - name: text_fingerprint
+        data_tests: [unique, not_null]

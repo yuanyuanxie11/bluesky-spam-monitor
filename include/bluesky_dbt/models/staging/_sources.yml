@@ -1,0 +1,19 @@
+version: 2
+
+sources:
+  - name: bluesky_raw
+    description: "Raw API responses loaded by include/extract/bluesky_extract.py. Never edited by dbt."
+    database: "{{ env_var('SNOWFLAKE_DATABASE', 'BLUESKY') }}"
+    schema: RAW
+    tables:
+      - name: plc_accounts
+        description: "One row per new Bluesky-hosted account sampled from the PLC directory export (account creation)."
+        columns:
+          - name: did
+            description: "Decentralized identifier of the account."
+      - name: account_status
+        description: "One row per status check of an account on its own server (getRepoStatus)."
+      - name: profile_snapshots
+        description: "One row per profile snapshot from the public AppView (getProfiles), JSON in raw_json."
+      - name: posts
+        description: "One row per post fetch from the public AppView (getAuthorFeed), JSON in raw_json."

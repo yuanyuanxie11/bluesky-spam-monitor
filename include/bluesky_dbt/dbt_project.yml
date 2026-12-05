@@ -1,0 +1,29 @@
+name: 'bluesky_dbt'
+version: '1.0.0'
+profile: 'bluesky_dbt'
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+test-paths: ["tests"]
+analysis-paths: ["analyses"]
+
+clean-targets: ["target", "dbt_packages"]
+
+vars:
+  bluesky_moderation_did: 'did:plc:ar7c4by46qjdydhdevvrndac'   # Bluesky's own moderation labeler
+  # labels from that service that mean a rule violation (content labels such as porn/nudity are not)
+  flag_label_values: ['spam', 'impersonation', 'scam', 'misleading', 'engagement-farming', 'intolerant', 'threat', 'rude', '!hide', '!takedown']
+  feature_windows_hours: [24, 72]                  # early-behavior windows after sign-up
+  duplicate_text_min_accounts: 3                   # a post text shared by this many accounts = "duplicated"
+
+models:
+  bluesky_dbt:
+    staging:
+      +materialized: view
+      +schema: staging
+    intermediate:
+      +materialized: view
+      +schema: intermediate
+    marts:
+      +materialized: table
+      +schema: marts

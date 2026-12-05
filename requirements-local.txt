@@ -1,0 +1,10 @@
+# For running the pipeline steps, dbt and the app from your own Terminal (outside Airflow)
+requests
+python-dotenv
+snowflake-connector-python[pandas]
+dbt-snowflake
+streamlit>=1.50
+altair
+pandas
+numpy
+scikit-learn

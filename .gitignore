@@ -1,0 +1,20 @@
+# secrets
+.env
+*.p8
+*.pem
+.streamlit/secrets.toml
+# dbt
+include/bluesky_dbt/target/
+include/bluesky_dbt/dbt_packages/
+include/bluesky_dbt/logs/
+logs/
+# python / os
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
+# astro
+.astro/test_dag_integrity_default.py
+airflow_settings.yaml
+run/
+docs/video_script.md

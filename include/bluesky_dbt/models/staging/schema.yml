@@ -1,0 +1,74 @@
+version: 2
+
+models:
+  - name: stg_bluesky__accounts
+    description: "One row per sampled new Bluesky account (deduplicated by DID)."
+    columns:
+      - name: did
+        description: "Account identifier (primary key)."
+        data_tests: [unique, not_null]
+      - name: handle
+        description: "Handle chosen at sign-up, e.g. alice.bsky.social."
+      - name: handle_name
+        description: "First part of the handle (before the first dot)."
+      - name: pds_host
+        description: "Bluesky server that hosts the account."
+      - name: created_at
+        description: "Sign-up time in UTC (PLC genesis operation)."
+        data_tests: [not_null]
+
+  - name: stg_bluesky__status_checks
+    description: "One row per account status check on the account's own server."
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [did, checked_at]
+    columns:
+      - name: did
+        description: "Account identifier."
+        data_tests: [not_null]
+      - name: account_state
+        description: "active, takendown, suspended, deactivated, deleted (repo not found), inactive or error."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['active', 'takendown', 'suspended', 'deactivated', 'deleted', 'inactive', 'error']
+      - name: is_moderated
+        description: "TRUE when the platform took the account down or suspended it."
+
+  - name: stg_bluesky__profile_snapshots
+    description: "One row per profile snapshot, JSON unpacked into typed columns."
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [did, checked_at]
+    columns:
+      - name: followers_count
+        description: "Followers at the time of the snapshot."
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+
+  - name: stg_bluesky__profile_labels
+    description: "One row per label on a profile snapshot."
+    columns:
+      - name: is_bluesky_moderation
+        description: "TRUE if the label comes from Bluesky's own moderation service."
+
+  - name: stg_bluesky__posts
+    description: "One row per post with simple content features (links, mentions, text fingerprint)."
+    columns:
+      - name: uri
+        description: "Post identifier (primary key)."
+        data_tests: [unique, not_null]
+      - name: did
+        description: "Author account."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_bluesky__accounts')
+                field: did
+      - name: text_fingerprint
+        description: "MD5 of the post text without links, mentions, tags, digits and punctuation; NULL for very short texts."

@@ -1,0 +1,8 @@
+.git
+.env
+app/
+docs/
+tests/
+include/bluesky_dbt/target
+include/bluesky_dbt/logs
+include/bluesky_dbt/dbt_packages
