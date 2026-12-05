@@ -146,9 +146,9 @@ k2.metric("Flagged within 7 days", pct(eligible["flag"].mean() if len(eligible) 
 k3.metric("Median hours to takedown", "–" if live.empty else f"≤ {live['hours_to_flag_upper'].median():.0f} h",
           help="Live cohort (first seen within 24h of sign-up): the first check that saw the account flagged, "
                "so the true time is at most this.")
-med = feat.groupby("group")["posts_per_hour"].median()
-k4.metric(f"Posts/hour, first {window}h", f"{med.get('Flagged', np.nan):.2f} vs {med.get('Normal', np.nan):.2f}",
-          help="Median, flagged vs normal accounts, before any flag.")
+active = feat.assign(a=feat["n_posts"] >= 3).groupby("group")["a"].mean()
+k4.metric(f"Posted 3+ times, first {window}h", f"{active.get('Flagged', np.nan):.0%} vs {active.get('Normal', np.nan):.0%}",
+          help="Share of accounts, flagged vs normal, counting only posts made before any flag.")
 
 tab_overview, tab_behavior, tab_coord, tab_risk, tab_about = st.tabs(
     ["Overview", "Behavior", "Coordinated (supplementary)", "Risk ranking (supplementary)", "About / Method"])
@@ -227,49 +227,52 @@ with tab_overview:
 # ---------------------------------------------------------------------------------------
 # 2. Behavior: early signals, flagged vs normal (before any flag)
 # ---------------------------------------------------------------------------------------
-FEATURES = {
-    "posts_per_hour": "Posts per hour",
-    "link_share": "Share of posts with a link",
-    "mention_share": "Share of posts with an @mention",
-    "duplicate_text_share": "Share of posts with copied text",
-    "follower_following_ratio": "Followers / following",
-    "follows_count": "Accounts followed (first snapshot)",
+# Most new accounts barely post, so medians are all zero. We compare account-level indicators
+# (share of accounts that did X), which stay readable with zero-inflated data and small groups.
+INDICATORS = {
+    "Posted at least once": lambda d: d["n_posts"] > 0,
+    "Posted 3+ times": lambda d: d["n_posts"] >= 3,
+    "Posted a link": lambda d: d["link_share"].fillna(0) > 0,
+    "Posted an @mention": lambda d: d["mention_share"].fillna(0) > 0,
+    "Posted copied text": lambda d: d["duplicate_text_share"].fillna(0) > 0,
+    "Has a bio": lambda d: d["has_description"].fillna(False).astype(bool),
+    "Has a display name": lambda d: d["has_display_name"].fillna(False).astype(bool),
+    "Follows 10+ accounts": lambda d: d["follows_count"].fillna(0) >= 10,
 }
 with tab_behavior:
     n_f, n_n = int(feat["flag"].sum()), int((~feat["flag"]).sum())
+    rows = []
+    for name, fn in INDICATORS.items():
+        hit = fn(feat)
+        for g in ["Normal", "Flagged"]:
+            m = feat["group"] == g
+            rows.append({"indicator": name, "group": g, "share": hit[m].mean() if m.any() else np.nan,
+                         "n": int(m.sum())})
+    ind = pd.DataFrame(rows)
     if n_f == 0:
         st.warning("No flagged accounts in the live cohort for these filters yet.")
     else:
-        medians = feat.groupby("group")[list(FEATURES)].median()
-        ratio = medians.loc["Flagged", "link_share"] - medians.loc["Normal", "link_share"]
-        st.info(f"**Takeaway:** in their first {window} hours, before any takedown, flagged accounts posted "
-                f"{medians.loc['Flagged', 'posts_per_hour']:.2f} posts/hour (median) vs "
-                f"{medians.loc['Normal', 'posts_per_hour']:.2f} for normal accounts, and their link share was "
-                f"{abs(ratio):.0%} points {'higher' if ratio >= 0 else 'lower'}. ({n_f:,} flagged vs {n_n:,} normal accounts)")
-    posted = feat.assign(posted=feat["n_posts"] > 0).groupby("group")["posted"].mean().reset_index()
-    cols = st.columns(3)
-    for i, (col, label) in enumerate(FEATURES.items()):
-        data = feat[["group", col]].dropna()
-        if col in ("link_share", "mention_share", "duplicate_text_share"):
-            data = data[feat.loc[data.index, "n_posts"] > 0]  # shares only defined for accounts that posted
-        upper = data[col].quantile(0.95) if len(data) else 1
-        chart = (alt.Chart(data[data[col] <= upper]).mark_boxplot(size=40, extent=1.5, outliers=False)
-                 .encode(x=alt.X("group:N", title=None, sort=["Normal", "Flagged"]),
-                         y=alt.Y(f"{col}:Q", title=label),
-                         color=alt.Color("group:N", scale=GROUP_SCALE, legend=None))
-                 .properties(height=260, title=label))
-        cols[i % 3].altair_chart(chart, width="stretch")
-    st.caption(f"Features use only posts made before the account was flagged, inside the first {window}h "
-               "(window cut at the flag time). Top 5% of values hidden to keep the boxes readable.")
-    st.subheader("Share of accounts that posted at all")
-    st.altair_chart(alt.Chart(posted).mark_bar(size=50).encode(
-        x=alt.X("group:N", title=None, sort=["Normal", "Flagged"]),
-        y=alt.Y("posted:Q", title="Share of accounts", axis=alt.Axis(format="%")),
-        color=alt.Color("group:N", scale=GROUP_SCALE, legend=None),
-        tooltip=["group:N", alt.Tooltip("posted:Q", format=".1%")]).properties(height=220),
-        width="stretch")
-    with st.expander("Median of every feature (table)"):
-        st.dataframe(feat.groupby("group")[list(FEATURES)].median().T.rename(index=FEATURES))
+        wide = ind.pivot(index="indicator", columns="group", values="share")
+        wide["gap"] = wide["Flagged"] - wide["Normal"]
+        top2 = wide.dropna(subset=["gap"]).sort_values("gap", ascending=False).head(2)
+        parts = [f"{i.lower()} ({r['Flagged']:.0%} vs {r['Normal']:.0%})" for i, r in top2.iterrows()]
+        st.info(f"**Takeaway:** in their first {window} hours, before any takedown, accounts that were later "
+                f"flagged were more likely to have {parts[0]}" + (f" and {parts[1]}" if len(parts) > 1 else "")
+                + f" than normal sign-ups. ({n_f:,} flagged vs {n_n:,} normal accounts; small flagged group, "
+                  "so read these as directions.)")
+    st.altair_chart(alt.Chart(ind).mark_bar(cornerRadiusEnd=3).encode(
+        y=alt.Y("indicator:N", title=None, sort=list(INDICATORS)),
+        yOffset=alt.YOffset("group:N", sort=["Normal", "Flagged"]),
+        x=alt.X("share:Q", title="Share of accounts", axis=alt.Axis(format="%")),
+        color=alt.Color("group:N", scale=GROUP_SCALE, title=None, legend=alt.Legend(orient="top")),
+        tooltip=["indicator:N", "group:N", alt.Tooltip("share:Q", format=".1%"), alt.Tooltip("n:Q", title="accounts")])
+        .properties(height=440), width="stretch")
+    st.caption(f"Live-cohort accounts observed before any flag. Posts count only if made before the flag and "
+               f"inside the first {window}h; profile fields come from the first snapshot.")
+    with st.expander("Averages per group (table)"):
+        st.dataframe(feat.groupby("group")[["n_posts", "posts_per_hour", "link_share", "follows_count",
+                                            "followers_count", "handle_length", "handle_digit_count"]]
+                     .mean().T.round(3))
 
 # ---------------------------------------------------------------------------------------
 # 3. Coordinated activity (supplementary)
@@ -324,20 +327,21 @@ with tab_risk:
     for c in ["has_avatar", "has_description", "has_display_name"]:
         data[c] = data[c].fillna(False).astype(int)
     x_cols = X_COLS + ["has_avatar", "has_description", "has_display_name"]
-    data = data.sort_values("created_date")
-    split = int(len(data) * 0.7)
-    train, test = data.iloc[:split], data.iloc[split:]
-    if train["flag"].sum() < 10 or test["flag"].sum() < 5:
-        st.warning("Not enough flagged accounts yet to train and test a model for these filters "
-                   f"(train: {int(train['flag'].sum())}, test: {int(test['flag'].sum())} flagged). "
-                   "The pipeline keeps collecting every 3 hours.")
+    from sklearn.model_selection import StratifiedKFold, cross_val_predict
+    n_pos = int(data["flag"].sum())
+    if n_pos < 15:
+        st.warning(f"Only {n_pos} flagged accounts in the live cohort for these filters, too few to evaluate a "
+                   "model honestly. The pipeline keeps collecting every 3 hours.")
     else:
         model = make_pipeline(StandardScaler(), LogisticRegression(max_iter=1000, class_weight="balanced"))
-        model.fit(train[x_cols], train["flag"])
-        test = test.assign(score=model.predict_proba(test[x_cols])[:, 1],
-                           rule=test["link_share"] + test["posts_per_hour"] / 100)
+        # with few flagged accounts, score every account out-of-sample with 5-fold stratified CV
+        folds = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
+        test = data.assign(score=cross_val_predict(model, data[x_cols], data["flag"], cv=folds,
+                                                   method="predict_proba")[:, 1],
+                           rule=data["link_share"] + data["posts_per_hour"] / 100)
+        model.fit(data[x_cols], data["flag"])  # refit on all data for the weights shown below
         base = test["flag"].mean()
-        ks = np.unique(np.linspace(10, len(test), 40).astype(int))
+        ks = np.arange(10, min(300, len(test)) + 1, 10)
         curve = []
         for k in ks:
             curve.append({"k": k, "method": "Model (early-behavior features)",
@@ -345,10 +349,12 @@ with tab_risk:
             curve.append({"k": k, "method": "Simple rule (link share, then posting rate)",
                           "precision": test.nlargest(k, "rule")["flag"].mean()})
         curve = pd.DataFrame(curve)
-        p50 = curve[(curve["method"].str.startswith("Model")) & (curve["k"] == ks[min(len(ks) - 1, 3)])]["precision"]
-        st.info(f"**Takeaway:** among the top-ranked test accounts, the model's precision is "
-                f"{pct(p50.iloc[0])} vs a base rate of {pct(base)} (random guessing). "
-                "Trained on earlier sign-ups, tested on later ones.")
+        k10 = min(10, len(test))
+        p_model = test.nlargest(k10, "score")["flag"].mean()
+        p_rule = test.nlargest(k10, "rule")["flag"].mean()
+        st.info(f"**Takeaway:** among the {k10} accounts the model ranks riskiest, {pct(p_model)} were later "
+                f"flagged (precision@{k10}), vs {pct(p_rule)} for a simple rule and {pct(base)} for random guessing. "
+                f"Out-of-sample scores from 5-fold stratified cross-validation ({n_pos} flagged accounts, so treat it as a first look).")
         lines = alt.Chart(curve).mark_line(strokeWidth=2).encode(
             x=alt.X("k:Q", title="k = number of top-ranked accounts reviewed"),
             y=alt.Y("precision:Q", title="precision@k (share later flagged)", axis=alt.Axis(format="%"),
@@ -367,7 +373,7 @@ with tab_risk:
                 width="stretch")
         top_now = test.nlargest(10, "score")[["did", "score", "flag"]]
         top_now["account"] = top_now["did"].map(short_id)
-        with st.expander("Top 10 riskiest test accounts (hashed IDs)"):
+        with st.expander("Top 10 riskiest accounts (hashed IDs)"):
             st.dataframe(top_now[["account", "score", "flag"]].rename(columns={"flag": "later flagged"}),
                          hide_index=True)
 

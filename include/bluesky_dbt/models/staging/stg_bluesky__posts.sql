@@ -36,8 +36,10 @@ select
     regexp_count(coalesce(facets_json, ''), 'facet#tag')        as n_hashtags,
     coalesce(embed_type, '') ilike '%images%'                   as has_image,
     n_post_labels,
-    -- domain of the first link in the post (www. removed), e.g. "example.com"
-    lower(regexp_replace(regexp_substr(first_link_url, 'https?://([^/?#"]+)', 1, 1, 'e', 1), '^www\\.', '')) as link_domain,
+    -- host of the first link (www. removed), and its registered domain (last two labels), so
+    -- different subdomains of one site (a.example.me, b.example.me) group together
+    lower(regexp_replace(regexp_substr(first_link_url, 'https?://([^/?#"]+)', 1, 1, 'e', 1), '^www\\.', '')) as link_host,
+    regexp_substr(lower(regexp_substr(first_link_url, 'https?://([^/?#":]+)', 1, 1, 'e', 1)), '[^.]+\\.[^.]+$') as link_domain,
     -- fingerprint of the text without links, @mentions, #tags, digits and punctuation,
     -- so copies of the same message match; very short texts ("gm") are left out
     case

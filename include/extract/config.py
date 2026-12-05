@@ -52,7 +52,8 @@ BSKY_MODERATION_DID = "did:plc:ar7c4by46qjdydhdevvrndac"              # Bluesky'
 # Most PLC operations are not real Bluesky sign-ups (bulk-created DIDs on other servers),
 # so for each clock hour we read the first N pages (1,000 operations each) and keep the
 # DIDs created on Bluesky's own servers. Same rule for the backfill and the live runs.
-PLC_PAGES_PER_HOUR = int(_env("PLC_PAGES_PER_HOUR", "2"))
+# (Spam bursts can fill the first pages of an hour with non-Bluesky DIDs, so live runs read 8 pages.)
+PLC_PAGES_PER_HOUR = int(_env("BSKY_PLC_PAGES_PER_HOUR", "8"))
 PLC_PAGE_SIZE = 1000
 
 STATUS_WINDOW_DAYS = int(_env("STATUS_WINDOW_DAYS", "10"))    # keep re-checking accounts this young

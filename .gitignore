@@ -18,3 +18,4 @@ __pycache__/
 airflow_settings.yaml
 run/
 docs/video_script.md
+include/bluesky_dbt/.user.yml
